@@ -176,8 +176,64 @@ App downloads and (soon) scrubbed source live in [dottie-desktop-releases](https
 - **Dottie Pro (default):** chat and cloud voice go through `api.dottie.ai` to xAI. Account required.
 - **Dottie Local / Ollama:** chat stays on your Mac. STT/TTS stay local via talk.
 - **BYOK xAI:** prompts (and Grok Voice audio) go to xAI.
-- **Tools:** scopes default **off**. Desktop emits no product analytics events.
+- **Tools:** scopes default **off**.
+- **Usage data:** one anonymous launch ping per day, on by default, plus two Morning brief events if you turn that feature on, and error reports (error type only) when something fails. See [Telemetry & Privacy](#telemetry--privacy).
 - **Logs:** local under `~/.dottie/logs/`
+
+<br />
+
+## Telemetry & Privacy
+
+Dottie sends **one** usage event from the app, plus two Morning brief events only if you turn Morning brief on, and error reports when something fails. Everything else is counted on the server from requests the app already makes.
+
+**The one client ping**
+
+| | |
+|---|---|
+| Event | `app-launched` |
+| When | At launch, at most once per UTC day. Skipped if opted out or not yet registered |
+| Endpoint | `POST https://api.dottie.ai/api/events/batch` |
+| Fields | `install_id` (random UUID made on first launch), `version` (app version), `props.macos` (e.g. `15.1.0`), `props.arch` (`arm64` / `x86_64`), plus `name`, `url` (`/app`), and a random `event_id` for dedupe |
+| Auth | Your Dottie account token, the same one Pro requests use |
+
+Never sent: name, email, prompts, transcripts, audio, file paths, model output, error text, or hardware IDs.
+
+**Morning brief events** (only after you turn on Settings > Voice > **Morning brief**)
+
+| Event | When | Props |
+|---|---|---|
+| `brief_enabled` | You turn Morning brief on or off | `enabled`: `on` / `off` |
+| `brief_played` | A brief finished speaking | none |
+
+Same endpoint, fields, auth, and opt-out as the launch ping. Never the brief's content: no event titles, senders, subjects, or texts.
+
+**Error reports** (when something fails)
+
+| Event | When |
+|---|---|
+| `error.realtime_server_error` | The chat or voice server returned an error |
+| `error.engine_died_during_chat` | The local model stopped during a chat |
+| `error.tts_xai_failed` | A Grok voice failed and the local voice spoke instead |
+| `error.call_failed` | A group call's camera, microphone, or speech to text failed |
+| `error.app_hang` | The app stopped responding for 5 seconds or more |
+| `error.crash` | The last run ended without quitting normally (sent at the next launch) |
+
+Props are limited to `code`, `reason`, `provider`, `source`, `file`, `function`, and `line`, each at most 120 characters: an error code or failure class (e.g. `http_401`, `NSURLErrorDomain:-1001`), never error text. Each kind is sent at most once per launch and at most 20 a day. Unsent reports wait in `~/.dottie/telemetry-queue.json` (at most 50) until the next launch. Same endpoint, fields, auth, and opt-out as the launch ping.
+
+**What the server derives from existing requests** (no extra client events)
+
+- `POST /api/register`: signups, first install, app version and macOS version at signup
+- `GET /api/version`: launch and version-check volume (no install ID)
+- `/api/pro/*` and the Pro chat relay: Pro usage, daily active Pro users, sessions, caps, billing
+
+These requests are needed for the app to work, so the toggle does not stop them.
+
+**Opt out**
+
+- Settings > About > **Share Anonymous Usage Data** off, or
+- `mkdir -p ~/.dottie && touch ~/.dottie/analytics_optout` (wins over the toggle)
+
+Logs stay local under `~/.dottie/logs/`.
 
 <br />
 
