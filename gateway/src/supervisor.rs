@@ -156,6 +156,49 @@ fn start_locked(g: &mut Inner, name: &str) -> Result<(), String> {
         .map(|s| s.port)
         .ok_or_else(|| format!("unknown service {name}"))?;
 
+    // /system/start can run more than once as the app activates. Keep a live
+    // child instead of spawning another listener on the same loopback port.
+    {
+        let svc = g.services.get_mut(name).unwrap();
+        if let Some(child) = svc.child.as_mut() {
+            match child.try_wait() {
+                Ok(None) => {
+                    svc.state = if http::tcp_open("127.0.0.1", port, 250) {
+                        State::Running
+                    } else {
+                        State::Starting
+                    };
+                    svc.last_error = None;
+                    return Ok(());
+                }
+                Ok(Some(status)) => {
+                    svc.last_error = Some(format!("exited {status}"));
+                    svc.child = None;
+                    svc.state = State::Failed;
+                }
+                Err(e) => {
+                    svc.last_error = Some(e.to_string());
+                    svc.child = None;
+                    svc.state = State::Failed;
+                }
+            }
+        }
+    }
+
+    // A previous gateway process may have left its service running. Reuse
+    // that listener; the health loop can start a managed child if it stops.
+    if http::tcp_open("127.0.0.1", port, 250) {
+        let svc = g.services.get_mut(name).unwrap();
+        svc.state = State::Running;
+        svc.started_at = Some(Instant::now());
+        svc.last_error = None;
+        log::info(
+            "supervisor",
+            format!("{name} already listening on 127.0.0.1:{port}; reusing it"),
+        );
+        return Ok(());
+    }
+
     let logs = paths::logs_dir();
     let _ = std::fs::create_dir_all(&logs);
     let log_path = logs.join(format!("{name}.log"));

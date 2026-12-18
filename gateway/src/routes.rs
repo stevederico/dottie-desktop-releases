@@ -405,6 +405,9 @@ fn err503(msg: impl Into<String>) -> Response {
 fn health(state: &AppState) -> Response {
     let mut v = Value::obj();
     v.insert("status", Value::str("ok"));
+    let app_version = std::env::var("DOTTIE_APP_VERSION")
+        .unwrap_or_else(|_| "2026.11.9".to_string());
+    v.insert("app_version", Value::str(app_version));
     v.insert("uptime", Value::num(state.started.elapsed().as_secs_f64()));
     Response::json(200, &v)
 }
